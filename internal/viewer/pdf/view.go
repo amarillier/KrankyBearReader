@@ -69,6 +69,9 @@ type ViewHandle struct {
 	Close      func()
 	TypedKey   func(*fyne.KeyEvent)
 	SaveDialog func()
+	// Dirty reports unsaved highlight/bookmark edits (see
+	// Document.HasUnsavedChanges), so closing the tab can warn first.
+	Dirty func() bool
 }
 
 // view holds all per-tab PDF viewing state. Exactly one is created per open
@@ -156,6 +159,7 @@ func NewView(win fyne.Window, doc *Document, initialPage int, onPageChanged func
 		Close:      func() { _ = v.doc.Close() },
 		TypedKey:   v.typedKey,
 		SaveDialog: func() { v.panel.showSaveDialog() },
+		Dirty:      func() bool { return v.doc.HasUnsavedChanges() },
 	}
 }
 

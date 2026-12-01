@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -61,6 +62,7 @@ type tabRecord struct {
 	close      func()
 	typedKey   func(*fyne.KeyEvent)
 	saveDialog func()
+	dirty      func() bool
 }
 
 // NewManager creates a Manager. Call Build to get the content for
@@ -79,18 +81,38 @@ func NewManager(win fyne.Window, a fyne.App) *Manager {
 // window-level keyboard shortcuts. Call once.
 func (m *Manager) Build() fyne.CanvasObject {
 	m.tabs = container.NewDocTabs()
-	m.tabs.CloseIntercept = func(item *container.TabItem) {
-		m.tabs.Remove(item)
-		m.forgetTab(item)
-		m.refreshRoot()
-	}
+	m.tabs.CloseIntercept = func(item *container.TabItem) { m.requestCloseTab(item) }
 
-	m.placeholder = container.NewCenter(widget.NewLabel(
-		"Open a file to get started\n(File → Open..., or drag a file onto this window)"))
+	var recentBtn *widget.Button
+	recentBtn = widget.NewButtonWithIcon("Open Recent", theme.HistoryIcon(), func() {
+		menu := fyne.NewMenu("", m.RecentMenuItem())
+		if item := menu.Items[0]; item.ChildMenu != nil {
+			menu = item.ChildMenu
+		}
+		widget.ShowPopUpMenuAtRelativePosition(menu, m.win.Canvas(), fyne.NewPos(0, recentBtn.Size().Height), recentBtn)
+	})
+	m.placeholder = container.NewCenter(container.NewVBox(
+		widget.NewLabel("Open a file to get started\n(File → Open..., or drag a file onto this window)"),
+		container.NewCenter(container.NewHBox(
+			widget.NewButtonWithIcon("Open File...", theme.FolderOpenIcon(), m.OpenDialog),
+			recentBtn,
+		)),
+	))
 	m.root = container.NewStack(m.placeholder)
 
 	m.setupShortcuts()
 	return m.root
+}
+
+// SetCreateTabHandler makes the tab row show its "+" button (next to the "…"
+// all-tabs dropdown) and calls fn when it's clicked. No tab is created —
+// fn decides what to do (main.go pops up a quick File menu).
+func (m *Manager) SetCreateTabHandler(fn func()) {
+	m.tabs.CreateTab = func() *container.TabItem {
+		fn()
+		return nil
+	}
+	m.tabs.Refresh()
 }
 
 func (m *Manager) forgetTab(item *container.TabItem) {
@@ -171,7 +193,7 @@ func (m *Manager) OpenFile(path string) error {
 	}
 	onRetargeted := func(oldPath, newPath string) { m.retargetTab(item, oldPath, newPath) }
 	item.Content = newTabContent(m.win, path, format, initialPage, onPageChanged, onRetargeted, func(hooks tabHooks) {
-		m.records[item] = &tabRecord{close: hooks.close, typedKey: hooks.typedKey, saveDialog: hooks.saveDialog}
+		m.records[item] = &tabRecord{close: hooks.close, typedKey: hooks.typedKey, saveDialog: hooks.saveDialog, dirty: hooks.dirty}
 	})
 	m.openPaths[path] = item
 	m.itemPaths[item] = path
@@ -213,15 +235,83 @@ func (m *Manager) OpenDialog() {
 	fd.Show()
 }
 
-// CloseCurrentTab closes the selected tab, if any.
+// CloseCurrentTab closes the selected tab, if any (asking first if it has
+// unsaved edits).
 func (m *Manager) CloseCurrentTab() {
-	item := m.tabs.Selected()
-	if item == nil {
+	if item := m.tabs.Selected(); item != nil {
+		m.requestCloseTab(item)
+	}
+}
+
+func (m *Manager) tabDirty(item *container.TabItem) bool {
+	rec, ok := m.records[item]
+	return ok && rec.dirty != nil && rec.dirty()
+}
+
+// requestCloseTab closes item, but first asks for confirmation when it holds
+// unsaved highlight/shape/bookmark edits that closing would discard.
+func (m *Manager) requestCloseTab(item *container.TabItem) {
+	if !m.tabDirty(item) {
+		m.closeTab(item)
 		return
 	}
+	dialog.NewCustomConfirm("Unsaved changes", "Close Anyway", "Cancel",
+		widget.NewLabel(fmt.Sprintf("%s has unsaved changes (highlights, shapes or bookmarks).\nClosing it will discard them.", item.Text)),
+		func(ok bool) {
+			if ok {
+				m.closeTab(item)
+			}
+		}, m.win).Show()
+}
+
+func (m *Manager) closeTab(item *container.TabItem) {
 	m.tabs.Remove(item)
 	m.forgetTab(item)
 	m.refreshRoot()
+}
+
+// UnsavedTabNames lists the titles of open tabs with unsaved edits, for a
+// quit-time warning.
+func (m *Manager) UnsavedTabNames() []string {
+	var names []string
+	for _, item := range m.tabs.Items {
+		if m.tabDirty(item) {
+			names = append(names, item.Text)
+		}
+	}
+	return names
+}
+
+// CurrentPath returns the selected tab's file path, or "" if none.
+func (m *Manager) CurrentPath() string {
+	if item := m.tabs.Selected(); item != nil {
+		return m.itemPaths[item]
+	}
+	return ""
+}
+
+// RecentMenuItem returns an "Open Recent" menu item whose submenu lists the
+// actual recent files (plus Clear Recent List); disabled when there are none.
+// Call it each time a menu is shown so the list is current.
+func (m *Manager) RecentMenuItem() *fyne.MenuItem {
+	item := fyne.NewMenuItem("Open Recent", nil)
+	var entries []*fyne.MenuItem
+	for _, p := range m.RecentFiles() {
+		p := p
+		entries = append(entries, fyne.NewMenuItem(filepath.Base(p), func() {
+			if err := m.OpenFile(p); err != nil {
+				dialog.ShowError(fmt.Errorf("failed to open %s: %w", filepath.Base(p), err), m.win)
+			}
+		}))
+	}
+	if len(entries) == 0 {
+		item.Disabled = true
+		return item
+	}
+	entries = append(entries, fyne.NewMenuItemSeparator(),
+		fyne.NewMenuItem("Clear Recent List", func() { m.ClearRecent() }))
+	item.ChildMenu = fyne.NewMenu("", entries...)
+	return item
 }
 
 // CanSaveCurrentTab reports whether the selected tab supports "Save to
@@ -350,6 +440,14 @@ func (m *Manager) setupShortcuts() {
 		func(fyne.Shortcut) { m.OpenDialog() })
 	c.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyW, Modifier: fyne.KeyModifierShortcutDefault},
 		func(fyne.Shortcut) { m.CloseCurrentTab() })
+	c.AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyS, Modifier: fyne.KeyModifierShortcutDefault},
+		func(fyne.Shortcut) {
+			if m.CanSaveCurrentTab() {
+				m.SaveCurrentTab()
+			} else {
+				dialog.ShowInformation("Save to PDF", "Select a PDF tab first to save its changes.", m.win)
+			}
+		})
 
 	c.SetOnTypedKey(func(ev *fyne.KeyEvent) {
 		item := m.tabs.Selected()

@@ -1303,3 +1303,47 @@ func TestAddHighlight_KeepsHighlightsPageSorted(t *testing.T) {
 			d.Highlights[1].Contents, d.Highlights[2].Contents)
 	}
 }
+
+func TestHasUnsavedChanges_TracksEditsAndSave(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.pdf")
+	writeMinimalPDF(t, path)
+
+	doc := &Document{path: path, Bookmarks: NewBookmarkManager(), cache: newPageCache(pageCacheCapacity)}
+	if err := doc.Bookmarks.LoadBookmarks(path); err != nil {
+		t.Fatalf("LoadBookmarks: %v", err)
+	}
+	if doc.HasUnsavedChanges() {
+		t.Fatal("fresh document reported unsaved changes")
+	}
+
+	doc.AddHighlight(1, [][8]float64{{10, 20, 50, 20, 10, 10, 50, 10}}, [3]float64{1, 1, 0}, "")
+	if !doc.HasUnsavedChanges() {
+		t.Fatal("new highlight not reported as unsaved")
+	}
+	if err := doc.SaveHighlights(path); err != nil {
+		t.Fatalf("SaveHighlights: %v", err)
+	}
+	if doc.HasUnsavedChanges() {
+		t.Fatal("still unsaved after SaveHighlights overwrite")
+	}
+
+	doc.SetHighlightColor(doc.Highlights[0], [3]float64{0, 1, 0})
+	if !doc.HasUnsavedChanges() {
+		t.Fatal("recolor not reported as unsaved")
+	}
+	if err := doc.SaveHighlights(path); err != nil {
+		t.Fatalf("SaveHighlights: %v", err)
+	}
+
+	doc.Bookmarks.AddBookmark("x", 1, 0, true)
+	if !doc.HasUnsavedChanges() {
+		t.Fatal("bookmark add not reported as unsaved")
+	}
+	if err := doc.Bookmarks.SaveBookmarks(path); err != nil {
+		t.Fatalf("SaveBookmarks: %v", err)
+	}
+	if doc.HasUnsavedChanges() {
+		t.Fatal("still unsaved after SaveBookmarks overwrite")
+	}
+}

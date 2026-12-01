@@ -11,6 +11,34 @@
   Not currently feasible. Deferred, and maybe never.
 
 
+## Version 0.9.1 - December 01, 2026
+
+### ✨ NEW
+
+- Quick File menu on the tab row: a "+" button next to the "…" all-tabs
+  dropdown opens a popup with Open..., Open Recent (a submenu listing your
+  recent files by name, plus Clear Recent List) and Save to PDF.... Same actions
+  as the File menu and system-tray menu, but right in the window, which is much
+  handier on macOS where the menu bar is far from the document. The button
+  doesn't create a tab, and appears only while at least one tab is open (use
+  the File menu, tray menu or drag-and-drop to open the first file).
+- The empty-window placeholder now has clickable "Open File..." and
+  "Open Recent" buttons instead of only text instructions.
+- Reveal in Finder / Show in Explorer / Show in File Manager, and Copy Path
+  (full path to the clipboard) for the selected tab's file — in the quick File
+  menu, the File menu and the tray menu.
+- Cmd/Ctrl+S now runs Save to PDF for the selected PDF tab (previously only
+  reachable via the menu or the panels' Save buttons).
+
+### 🛡️ SAFER
+
+- Closing a PDF tab that has unsaved changes — new/deleted/recolored/moved/
+  resized highlights and shapes, edited captions, or added/renamed/deleted
+  bookmarks and TOC entries — now asks for confirmation first instead of
+  silently discarding them. Quitting the app lists every tab with unsaved
+  changes and asks the same. Saving (overwrite) clears the warning; a
+  Save-As copy does not, since the original file is still unsaved.
+
 ## Version 0.9.0 - October 27, 2026
 
 ### ✨ NEW

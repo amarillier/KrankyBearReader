@@ -1111,3 +1111,26 @@ func lineEndingStyleFromName(name string) *model.LineEndingStyle {
 	}
 	return &les
 }
+
+// HasUnsavedChanges reports whether this document holds highlight/shape
+// edits (drawn, deleted, recolored, moved, resized, re-captioned...) or
+// bookmark/TOC edits that haven't been written to the file yet, so closing
+// the tab would lose them.
+func (d *Document) HasUnsavedChanges() bool {
+	if len(d.pendingHighlightDeletes) > 0 {
+		return true
+	}
+	if d.Bookmarks != nil && d.Bookmarks.HasUnsavedChanges() {
+		return true
+	}
+	for _, h := range d.Highlights {
+		if h.ObjNr <= 0 {
+			return true
+		}
+		contents, color, width, geom := highlightDictChanges(h)
+		if contents || color || width || geom || freeTextStyleChanged(h) {
+			return true
+		}
+	}
+	return false
+}

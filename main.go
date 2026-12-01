@@ -81,6 +81,9 @@ func main() {
 
 	manager := viewer.NewManager(win, a)
 	win.SetContent(manager.Build())
+	// The tab row's "+" button (next to its "…" all-tabs dropdown) opens the
+	// quick File menu; see showQuickFileMenu.
+	manager.SetCreateTabHandler(func() { showQuickFileMenu(win, manager) })
 	win.SetMainMenu(buildMenu(a, win, manager))
 	setupSystemTray(a, win, manager)
 
@@ -158,6 +161,20 @@ func saveMainWindowGeometry(a fyne.App, win fyne.Window) {
 // as the app grows), then persist geometry and the open-files snapshot (for
 // the "reopen everything from last time" startup preference), then quit.
 func quitApp(a fyne.App, win fyne.Window, manager *viewer.Manager) {
+	if names := manager.UnsavedTabNames(); len(names) > 0 {
+		dialog.NewCustomConfirm("Unsaved changes", "Quit Anyway", "Cancel",
+			widget.NewLabel("These tabs have unsaved changes that will be lost:\n\n• "+strings.Join(names, "\n• ")),
+			func(ok bool) {
+				if ok {
+					quitNow(a, win, manager)
+				}
+			}, win).Show()
+		return
+	}
+	quitNow(a, win, manager)
+}
+
+func quitNow(a fyne.App, win fyne.Window, manager *viewer.Manager) {
 	saveMainWindowGeometry(a, win)
 	manager.SaveOpenFilesForNextLaunch()
 	a.Quit()
@@ -171,6 +188,8 @@ func buildMenu(a fyne.App, win fyne.Window, manager *viewer.Manager) *fyne.MainM
 		fyne.NewMenuItem("Open Recent...", func() { showRecentDialog(win, manager) }),
 		fyne.NewMenuItem("Close Tab", func() { manager.CloseCurrentTab() }),
 		fyne.NewMenuItem("Save to PDF...", func() { saveCurrentTabToPDF(win, manager) }),
+		fyne.NewMenuItem(revealLabel(), func() { revealCurrentTab(win, manager) }),
+		fyne.NewMenuItem("Copy Path", func() { copyCurrentTabPath(win, manager) }),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Quit", func() { fyne.Do(func() { quitApp(a, win, manager) }) }),
 	)
@@ -215,6 +234,8 @@ func setupSystemTray(a fyne.App, win fyne.Window, manager *viewer.Manager) {
 		fyne.NewMenuItem("Open Recent...", func() { fyne.Do(func() { win.Show(); win.RequestFocus(); showRecentDialog(win, manager) }) }),
 		fyne.NewMenuItem("Close Tab", func() { fyne.Do(func() { manager.CloseCurrentTab() }) }),
 		fyne.NewMenuItem("Save to PDF...", func() { fyne.Do(func() { win.Show(); win.RequestFocus(); saveCurrentTabToPDF(win, manager) }) }),
+		fyne.NewMenuItem(revealLabel(), func() { fyne.Do(func() { revealCurrentTab(win, manager) }) }),
+		fyne.NewMenuItem("Copy Path", func() { fyne.Do(func() { copyCurrentTabPath(win, manager) }) }),
 		fyne.NewMenuItemSeparator(),
 		fyne.NewMenuItem("Startup Behavior...", func() { fyne.Do(func() { win.Show(); win.RequestFocus(); showStartupPreferenceDialog(a, win) }) }),
 		fyne.NewMenuItemSeparator(),
@@ -247,6 +268,27 @@ func setupSystemTray(a fyne.App, win fyne.Window, manager *viewer.Manager) {
 	time.AfterFunc(300*time.Millisecond, func() {
 		systray.SetTooltip(appName)
 	})
+}
+
+// showQuickFileMenu pops up Open, Open Recent (a submenu of the actual recent
+// files) and Save to PDF — the same actions as the main/tray menus, but
+// reachable from the tab row (the macOS menu bar is far from the content).
+// Fyne's DocTabs can't report where its "+" button is, so the popup is
+// anchored at the tab row's right edge (Fyne shifts it left to stay on
+// screen). Built on each click so the recent list is always current.
+func showQuickFileMenu(win fyne.Window, manager *viewer.Manager) {
+	{
+		menu := fyne.NewMenu("",
+			fyne.NewMenuItem("Open...", func() { manager.OpenDialog() }),
+			manager.RecentMenuItem(),
+			fyne.NewMenuItem("Save to PDF...", func() { saveCurrentTabToPDF(win, manager) }),
+			fyne.NewMenuItemSeparator(),
+			fyne.NewMenuItem(revealLabel(), func() { revealCurrentTab(win, manager) }),
+			fyne.NewMenuItem("Copy Path", func() { copyCurrentTabPath(win, manager) }),
+		)
+		canvas := win.Canvas()
+		widget.ShowPopUpMenuAtPosition(menu, canvas, fyne.NewPos(canvas.Size().Width, 40))
+	}
 }
 
 // saveCurrentTabToPDF is the File-menu/tray "Save to PDF..." action: it

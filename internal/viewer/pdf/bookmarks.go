@@ -37,7 +37,12 @@ type Bookmark struct {
 type BookmarkManager struct {
 	pdfPath   string
 	bookmarks []*Bookmark
+	dirty     bool // edited since load / last overwrite-save
 }
+
+// HasUnsavedChanges reports whether bookmarks/TOC entries were added,
+// renamed or deleted since the file was loaded or last overwritten.
+func (bm *BookmarkManager) HasUnsavedChanges() bool { return bm.dirty }
 
 // NewBookmarkManager creates a new bookmark manager.
 func NewBookmarkManager() *BookmarkManager {
@@ -49,6 +54,7 @@ func NewBookmarkManager() *BookmarkManager {
 func (bm *BookmarkManager) LoadBookmarks(pdfPath string) error {
 	bm.pdfPath = pdfPath
 	bm.bookmarks = make([]*Bookmark, 0)
+	bm.dirty = false
 
 	ctx, err := api.ReadContextFile(pdfPath)
 	if err != nil {
@@ -188,6 +194,7 @@ func (bm *BookmarkManager) AddBookmark(title string, pageNo int, yOffset float32
 		IsUserAdded: userAdded,
 	}
 	bm.bookmarks = append(bm.bookmarks, bookmark)
+	bm.dirty = true
 	return bookmark
 }
 
@@ -200,12 +207,17 @@ func (bm *BookmarkManager) RenameBookmark(bookmark *Bookmark, newTitle string) e
 		return fmt.Errorf("title cannot be empty")
 	}
 	bookmark.Title = newTitle
+	bm.dirty = true
 	return nil
 }
 
 // DeleteBookmark removes a bookmark (searched recursively).
 func (bm *BookmarkManager) DeleteBookmark(bookmark *Bookmark) bool {
-	return deleteBookmarkRecursive(&bm.bookmarks, bookmark)
+	if deleteBookmarkRecursive(&bm.bookmarks, bookmark) {
+		bm.dirty = true
+		return true
+	}
+	return false
 }
 
 // DeleteByType removes all top-level entries of the given kind (userAdded=true → bookmarks,
@@ -221,6 +233,9 @@ func (bm *BookmarkManager) DeleteByType(userAdded bool) int {
 		kept = append(kept, b)
 	}
 	bm.bookmarks = kept
+	if removed > 0 {
+		bm.dirty = true
+	}
 	return removed
 }
 
@@ -254,6 +269,18 @@ func (bm *BookmarkManager) HasBookmarks() bool {
 // read-ctx/mutate/write-atomically shape SaveHighlights already uses for
 // its own pdfcpu API gaps.
 func (bm *BookmarkManager) SaveBookmarks(outputPath string) error {
+	if err := bm.saveBookmarks(outputPath); err != nil {
+		return err
+	}
+	// Only an overwrite commits the edits; a Save-As copy leaves the
+	// original file (and so "unsaved relative to it") unchanged.
+	if outputPath == "" || outputPath == bm.pdfPath {
+		bm.dirty = false
+	}
+	return nil
+}
+
+func (bm *BookmarkManager) saveBookmarks(outputPath string) error {
 	if bm.pdfPath == "" {
 		return fmt.Errorf("no PDF loaded")
 	}

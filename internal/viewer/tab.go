@@ -50,6 +50,7 @@ type tabHooks struct {
 	close      func()
 	typedKey   func(*fyne.KeyEvent)
 	saveDialog func()
+	dirty      func() bool // PDF only: unsaved annotation/bookmark edits
 }
 
 // newTabContent returns the CanvasObject to use as a tab's Content: a loading
@@ -223,7 +224,7 @@ func buildTabView(win fyne.Window, path string, d tabData, initialPage int, onPa
 		return NewHexView(d.hexSample, d.hexTotal), tabHooks{}
 	case FormatPDF:
 		handle := pdf.NewView(win, d.pdfDoc, initialPage, onPageChanged, onRetargeted)
-		return handle.Content, tabHooks{close: handle.Close, typedKey: handle.TypedKey, saveDialog: handle.SaveDialog}
+		return handle.Content, tabHooks{close: handle.Close, typedKey: handle.TypedKey, saveDialog: handle.SaveDialog, dirty: handle.Dirty}
 	case FormatJSON, FormatYAML, FormatTOML:
 		return NewStructuredTreeView(d.structured), tabHooks{}
 	case FormatXML:
