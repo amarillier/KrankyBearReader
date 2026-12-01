@@ -183,6 +183,10 @@ func quitNow(a fyne.App, win fyne.Window, manager *viewer.Manager) {
 // ── Menu + tray (mirror each other; see CLAUDE.md "System tray + main menu") ──
 
 func buildMenu(a fyne.App, win fyne.Window, manager *viewer.Manager) *fyne.MainMenu {
+	// Explicit Cmd/Ctrl+Q so the shortcut runs quitApp (with its unsaved-
+	// changes check) rather than relying on the platform's default Quit.
+	quitItem := fyne.NewMenuItem("Quit", func() { fyne.Do(func() { quitApp(a, win, manager) }) })
+	quitItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyQ, Modifier: fyne.KeyModifierShortcutDefault}
 	fileMenu := fyne.NewMenu("File",
 		fyne.NewMenuItem("Open...", func() { manager.OpenDialog() }),
 		fyne.NewMenuItem("Open Recent...", func() { showRecentDialog(win, manager) }),
@@ -191,7 +195,7 @@ func buildMenu(a fyne.App, win fyne.Window, manager *viewer.Manager) *fyne.MainM
 		fyne.NewMenuItem(revealLabel(), func() { revealCurrentTab(win, manager) }),
 		fyne.NewMenuItem("Copy Path", func() { copyCurrentTabPath(win, manager) }),
 		fyne.NewMenuItemSeparator(),
-		fyne.NewMenuItem("Quit", func() { fyne.Do(func() { quitApp(a, win, manager) }) }),
+		quitItem,
 	)
 	viewMenu := fyne.NewMenu("View",
 		fyne.NewMenuItem("Show All Windows", func() { showAllWindows(); win.RequestFocus() }),

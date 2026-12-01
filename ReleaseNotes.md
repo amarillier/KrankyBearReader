@@ -38,6 +38,10 @@
   silently discarding them. Quitting the app lists every tab with unsaved
   changes and asks the same. Saving (overwrite) clears the warning; a
   Save-As copy does not, since the original file is still unsaved.
+  Known limitation: on macOS, Cmd+Q is handled by the system's own Quit item
+  and quits immediately without this warning (File → Quit, the tray Quit and
+  the window close button all warn). File → Quit also gained a Ctrl+Q
+  shortcut on Windows/Linux.
 
 ## Version 0.9.0 - October 27, 2026
 
